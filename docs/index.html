@@ -154,8 +154,8 @@ function account(){document.querySelectorAll('.acc').forEach(e=>e.remove());cons
 if(tok){gate=new Promise(ok=>open_=ok);$('lform').style.visibility='hidden';call('apiMe',tok).then(u=>enter(JSON.parse(u)),e=>{lock(e.code=='expired'?'':'เชื่อมต่อไม่ได้ ลองเข้าสู่ระบบอีกครั้ง')}).then(()=>$('lform').style.visibility='')}else lock();
 /* ส่งเฉพาะช่องที่ต่างจากค่าล่าสุดบนเซิร์ฟเวอร์ */
 const cells=(id,d)=>{const c={},o=st.reports[id]&&st.reports[id].d||{};for(const k in d||{}){const b=o[k]||[];d[k].forEach((x,i)=>{if((x??null)!==(b[i]??null))(c[k]||(c[k]={}))[i]=x??null})}return c};
-const save=async(id,v,first)=>{v=JSON.parse(JSON.stringify(v));const p=first?v:{...v,c:cells(id,v.d)};let r;saving++;gen++;try{r=await sec('apiSave',id,JSON.stringify(p),first)}finally{saving--;gen++}
- mine=Math.max(mine,+r);const alone=!first&&String(+rev+1)===r;st.reports[id]=first?v:st.reports[id]||{d:{}};if(!first){const o=st.reports[id];for(const k in v)if(k!='d')o[k]=v[k];for(const k in p.c){const a=(o.d[k]||[]).slice();for(const i in p.c[k]){while(a.length<=+i)a.push(null);a[i]=p.c[k][i]}o.d[k]=a}setTimeout(tell)}if(alone){rev=st.rev=r}else{rev='';setTimeout(poll,50)}};
+const save=async(id,v,first)=>{v=JSON.parse(JSON.stringify(v));const p=first?v:{...v,c:v.c||cells(id,v.d)};if(first)delete p.c;let r;saving++;gen++;try{r=await sec('apiSave',id,JSON.stringify(p),first)}finally{saving--;gen++}
+ mine=Math.max(mine,+r);const alone=!first&&String(+rev+1)===r;st.reports[id]=first?v:st.reports[id]||{d:{}};if(!first){const o=st.reports[id];for(const k in v)if(k!='d'&&k!='c')o[k]=v[k];for(const k in p.c){const a=(o.d[k]||[]).slice();for(const i in p.c[k]){while(a.length<=+i)a.push(null);a[i]=p.c[k][i]}o.d[k]=a}setTimeout(tell)}if(alone){rev=st.rev=r}else{rev='';setTimeout(poll,50)}};
 const toUrl=b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=no;f.readAsDataURL(b)});
 const doc=p=>{const[c,id]=p.split('/');return{
  get:async()=>{if(c=='reports'){await pull();return snap(id,st.reports[id])}if(p=='settings/logo'){await pull();if(!st.logo)return snap(id,null);return snap(id,{src:await sec('apiImage',st.logo)})}return snap(id,null)},
@@ -510,7 +510,9 @@ let raf=0;const paint=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;me
 const have=new Set();let db=null,ready=false,edits={},busy=false,timer=0;const clean=s=>{s=String(s).replace(/[,\s]/g,'');return /^\d{1,9}$/.test(s)?+s:null};
 const LS={get(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let logs={},by=LS.get('fest-by')||'',cid=LS.get('fest-cid')||Math.random().toString(36).slice(2,8);LS.set('fest-cid',cid);
-const rd=(r,p)=>{const[a,k,i]=p.split('.');return a=='d'?r.d[k]?.[i]??null:r[a]??null},pend=()=>LS.set('fest-pend',{edits,logs});
+const rd=(r,p)=>{const[a,k,i]=p.split('.');return a=='d'?r.d[k]?.[i]??null:r[a]??null},pend=()=>{const a=clone(edits);for(const i in fly)a[i]={...fly[i],...a[i]};LS.set('fest-pend',{edits:a,logs})};
+/* fly = being sent now, held = just saved */
+const fly={},held={};let redo=false;
 /* every change keeps its old value in the history before it is saved; unsaved changes also wait in this browser */
 const mark=(id,path,val)=>{const o=rd(R[id],path);(edits[id]??={})[path]=val;const l=(logs[id]??={});if(l[path])Object.assign(l[path],{n:val,t:Date.now(),by});else l[path]={o,n:val,t:Date.now(),by};put(R[id],path,val);pend();stat('กำลังบันทึก…');clearTimeout(timer);timer=setTimeout(save,700)};
 const stat=(s,f)=>{const e=$('st');e.textContent=s;if(f){const b=document.createElement('button');b.textContent=f[0];b.onclick=f[1];e.append(' ',b)}};
@@ -520,7 +522,7 @@ function put(r,path,x){const[a,k,i]=path.split('.');if(a!='d'){r[a]=x;return}con
 async function save(){if(busy)return;
  if(!db){try{localStorage.setItem('fest-reports',JSON.stringify({R}));$('st').textContent=waiting?'กำลังเชื่อมต่อที่เก็บข้อมูล…':'บันทึกในเครื่องนี้แล้ว'}catch{$('st').textContent='บันทึกไม่ได้ในหน้านี้'}return}
  if(!ready)return;busy=true;let bad=null;
- for(const id of Object.keys(edits)){const e=edits[id];edits[id]={};try{await flushLog(id);const ref=db.doc('reports/'+id);if(!have.has(id)&&(await ref.get()).exists)have.add(id);if(have.has(id)){const p={};for(const q in e){const[a,k]=q.split('.');if(a=='d')(p.d??={})[k]=clone(R[id].d[k]);else p[a]=R[id][a]}await ref.update(p)}else{await ref.set(clone(R[id]));have.add(id)}}catch(x){edits[id]={...e,...edits[id]};bad=x}if(!Object.keys(edits[id]).length)delete edits[id]}
+ for(const id of Object.keys(edits)){const e=edits[id];edits[id]={};fly[id]=e;try{await flushLog(id);const ref=db.doc('reports/'+id);if(!have.has(id)&&(await ref.get()).exists)have.add(id);if(have.has(id)){const p={};for(const q in e){const[a,k]=q.split('.');if(a=='d'){(p.d??={})[k]=clone(R[id].d[k]);if(window.festBlob)((p.c??={})[k]??={})[+q.split('.')[2]]=e[q]}else p[a]=R[id][a]}await ref.update(p)}else{await ref.set(clone(R[id]));have.add(id)}const h=held[id]??={},t=Date.now()+4000;for(const q in e)if(q[1]=='.')h[q]={v:e[q],t};setTimeout(()=>window.festAgain?.(),4200)}catch(x){edits[id]={...e,...edits[id]};bad=x}delete fly[id];if(!Object.keys(edits[id]).length)delete edits[id]}
  busy=false;pend();clearTimeout(timer);
  if(bad?.code=='auth')stat('ยังไม่ได้บันทึก ต้องใส่รหัสก่อน',['ใส่รหัส',()=>window.festAuth().then(save,()=>{})]);
  else if(bad){stat('ยังบันทึกไม่ได้ เก็บไว้ในเครื่องนี้ก่อน กำลังลองใหม่');timer=setTimeout(save,10000)}
@@ -582,7 +584,7 @@ $('bgx').onchange=e=>{S.bgx=+e.target.value;remember();thumbs();paint()};$('bgy'
 let drag=0;const mv=e=>{const c=$('cv'),b=c.getBoundingClientRect();S.free[S.view=='tall'?'t':'w']=[(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height].map(x=>Math.max(.02,Math.min(.98,x)));paint()};
 $('cv').onpointerdown=e=>{if(!has('free'))return;drag=1;$('cv').setPointerCapture(e.pointerId);mv(e)};$('cv').onpointermove=e=>{if(drag)mv(e)};$('cv').onpointerup=$('cv').onpointercancel=()=>{if(drag){drag=0;remember();thumbs()}};
 document.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(d.k){mark(S.id,`d.${d.k}.${d.i??S.day-1}`,clean(t.value));sync()}});
-document.addEventListener('focusout',e=>{const d=e.target.dataset;if(d?.k){e.target.value=val(d.k,+(d.i??S.day-1))??'';if(Object.keys(edits).length&&!busy){clearTimeout(timer);save()}}});
+document.addEventListener('focusout',e=>{const d=e.target.dataset;if(d?.k){e.target.value=val(d.k,+(d.i??S.day-1))??'';if(Object.keys(edits).length&&!busy){clearTimeout(timer);save()}}if(redo)setTimeout(()=>{if(redo&&document.activeElement?.tagName!='INPUT'){redo=false;build()}})});
 document.addEventListener('change',e=>{const t=e.target,c=t.dataset.c;if(!c)return;let x=t.value.trim();if(c=='year'){x=clean(x);if(!(x>2400&&x<2700)){t.value=r_().year;return}}if(!x){t.value=r_()[c];return}mark(S.id,c,x);const o=t.id;build();$(o)?.focus()});
 document.addEventListener('paste',e=>{const t=e.target,d=t.dataset;if(d?.i==null)return;const s=e.clipboardData.getData('text').replace(/\r/g,'').replace(/\n$/,'');if(!/[\t\n]/.test(s))return;e.preventDefault();const ks=grp(d.k)[2],r0=ks.findIndex(a=>a[0]==d.k);s.split('\n').forEach((l,a)=>l.split('\t').forEach((c,b)=>{const k=ks[r0+a]?.[0],i=+d.i+b;if(k&&i<r_().n)mark(S.id,`d.${k}.${i}`,clean(c))}));t.blur();sync()});
 $('add').onclick=()=>{const n=$('n-name').value.trim(),s=iso(getD('ns')),c=7;if(!n||!s){note('ใส่ชื่อเทศกาลก่อน');return}const id='r'+Date.now();const y=date({start:s},c-1).getFullYear()+543;R[id]={...clone(base),name:n,start:s,n:c,year:y,theme:S.theme};S.id=id;S.day=1;$('n-name').value='';mark(id,'name',n);build();note('สร้างรายงานแล้ว')};
@@ -675,9 +677,13 @@ setLogo(logoSrc);Promise.all([400,500,600,700].map(w=>document.fonts.load(w+' 20
 if(waiting){claude.use('downloads').then(x=>dl=x);claude.use('assets').then(x=>{ast=x;gallery()});
  claude.use('db').then(x=>{waiting=false;db=x;if(!db){local();build();return}
   const slow=setTimeout(()=>$('st').textContent='ยังเชื่อมต่อที่เก็บข้อมูลไม่ได้',10000);
-  db.collection('reports').onSnapshot(q=>{const was=ready&&R[S.id]?.theme;q.docs.forEach(d=>{const o=clone(d.data());if(!o||!o.start||!o.d)return;const e=edits[d.id]||{};have.add(d.id);if(d.metadata.hasPendingWrites)return;for(const p in e)put(o,p,e[p]);R[d.id]=o});
-   recv(was);if(!q.metadata.fromCache&&!ready){ready=true;clearTimeout(slow);stat('บันทึกอัตโนมัติ');if(R[want]&&S.id=='demo'&&want!='demo'){S.id=want;recv()}if(Object.keys(edits).length)save();build()}
-   else if(document.activeElement?.tagName!='INPUT')build();else sync()},()=>{clearTimeout(slow);db=null;$('st').textContent='ที่เก็บข้อมูลใช้ไม่ได้ในหน้านี้'});
+  db.collection('reports').onSnapshot(q=>{lastQ=q;take()},()=>{clearTimeout(slow);db=null;$('st').textContent='ที่เก็บข้อมูลใช้ไม่ได้ในหน้านี้'});
+  let lastQ=null;window.festAgain=()=>lastQ&&take();
+  /* screen = server data + values just saved + values being sent + values just typed, so a late answer never hides a typed number */
+  const head=o=>{const{d,...r}=o||{};return JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]]))};
+  function take(){const q=lastQ,was=ready&&R[S.id]?.theme,h0=head(R[S.id])+Object.keys(R).sort();q.docs.forEach(d=>{const o=clone(d.data());if(!o||!o.start||!o.d)return;have.add(d.id);if(d.metadata.hasPendingWrites)return;const now=Date.now(),hd=held[d.id]||{};for(const p in hd)if(hd[p].t<now)delete hd[p];else put(o,p,hd[p].v);for(const w of[fly[d.id],edits[d.id]])for(const p in w||{})put(o,p,w[p]);R[d.id]=o});
+   recv(was);if(!q.metadata.fromCache&&!ready){ready=true;clearTimeout(slow);stat('บันทึกอัตโนมัติ');if(R[want]&&S.id=='demo'&&want!='demo'){S.id=want;recv()}if(Object.keys(edits).length)save();build();return}
+   if(head(R[S.id])+Object.keys(R).sort()==h0)sync();else if(document.activeElement?.tagName=='INPUT'){sync();redo=true}else build()}
   db.collection('backgrounds').onSnapshot(q=>{const live=new Set(q.docs.map(d=>d.id));for(const i of live)if(/^[\w-]+$/.test(i))if(!BG[i]){BG[i]={url:window.festBlob?'':'/_blob/'+i};window.festBlob?.(i).then(u=>{if(BG[i]){BG[i].url=u;gsig='x';gallery();if(S.bg==i)loadBg(i)}}).catch(()=>{})}if(!q.metadata.fromCache)for(const i in BG)if(!i.startsWith('local')&&!live.has(i))delete BG[i];if(S.bg)loadBg(S.bg);gallery();labels();paint()},()=>{});
   db.doc('settings/logo').get().then(s=>{const l=s.exists&&s.data().src;if(typeof l=='string'&&l.startsWith('data:image/'))setLogo(l)}).catch(()=>{})})}
 /* living picture on the sign-in page, drawn with the report's own figures */
