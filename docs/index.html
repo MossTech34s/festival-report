@@ -116,9 +116,15 @@ const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set=(k,
 const $=i=>document.getElementById(i),tss={get:()=>{try{return sessionStorage.getItem('fest-tok')||get('fest-tok')}catch(e){return get('fest-tok')}},set:(t,keep)=>{try{sessionStorage.setItem('fest-tok',t)}catch(e){}set('fest-tok',keep?t:'')}};
 let tok=tss.get(),me=null,rev='',st={reports:{},backgrounds:{},logo:''},loading=null,L={reports:[],backgrounds:[]},urls={};
 const meta={fromCache:false,hasPendingWrites:false},snap=(id,v)=>({id,exists:v!=null,data:()=>v,metadata:meta}),qs=c=>({docs:Object.keys(st[c]).map(i=>snap(i,st[c][i])),metadata:meta});
-const pull=()=>loading||(loading=sec('apiLoad',rev).then(x=>{x=JSON.parse(x);loading=null;if(x.same)return false;rev=x.rev;st=x;return true},e=>{loading=null;throw e}));
+/* gen นับการบันทึก: คำตอบที่เริ่มถามก่อนบันทึกจะไม่ถูกนำมาใช้ เพราะอาจเป็นค่าเก่า */
+let saving=0,gen=0,recheck=0;
+const pull=()=>{if(loading)return loading;const g0=gen,r0=rev;return loading=sec('apiLoad',r0).then(x=>{x=JSON.parse(x);loading=null;if(x.same)return false;if(saving||gen!=g0){rev='';return false}const ch=x.rev!==st.rev||JSON.stringify(x)!==JSON.stringify(st);rev=x.rev;st=x;return ch},e=>{loading=null;throw e})};
 const tell=()=>{for(const c in L)L[c].forEach(f=>f(qs(c)))};
-setInterval(()=>{if(!document.hidden&&me)pull().then(ch=>{if(ch)tell()}).catch(()=>{})},30000);
+/* ถามข้อมูลใหม่ทุก 2.5 วินาที และช้าลงเมื่อไม่มีใครใช้เกิน 10 นาที หยุดเมื่อปิดจอหรือสลับแท็บ */
+let seen=Date.now(),ptm=0,fails=0,mine=0;const nap=()=>fails?Math.min(30000,3000*2**fails):Date.now()-seen>6e5?10000:2500,later=ms=>{clearTimeout(ptm);ptm=setTimeout(poll,ms??nap())};
+async function poll(){clearTimeout(ptm);if(document.hidden)return;if(!me||gate||saving)return later(1000);try{const had=+st.rev||0;if(await pull()){mine=Math.max(mine,had);seen=Date.now();tell();if(!recheck){recheck=1;setTimeout(()=>{recheck=0;if(!saving)rev=''},3000)}const e=$('st');if(+rev>mine&&mine&&e&&/^(บันทึก|อัปเดต)/.test(e.textContent))e.textContent='อัปเดตจากเครื่องอื่น '+new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})+' น.'}fails=0}catch(e){fails=Math.min(4,fails+1)}later()}
+for(const e of['pointerdown','keydown'])addEventListener(e,()=>{const old=Date.now()-seen>6e5;seen=Date.now();if(old)poll()},{passive:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){seen=Date.now();fails=0;poll()}});addEventListener('online',()=>{fails=0;poll()});later(4000);
 /* เข้าสู่ระบบ: คำสั่งที่ต้องใช้สิทธิ์จะรอจนกว่าจะเข้าสู่ระบบแล้ว */
 let gate=null,open_=null;
 let bye=0;const slow=!matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -143,8 +149,10 @@ function account(){document.querySelectorAll('.acc').forEach(e=>e.remove());cons
  const load=async()=>{t.replaceChildren(el('caption',{textContent:'กำลังโหลด…'}));try{const l=JSON.parse(await sec('apiUsers'));t.replaceChildren(...l.map(u=>{const r=el('tr',{},el('td',{},el('b',{textContent:u.u}),el('br'),u.name),el('td',{textContent:u.pos}),el('td',{textContent:u.on?'ใช้งาน':'ระงับ'})),c=el('td');if(u.u!=me.u){const a=el('button',{textContent:'ตั้งรหัสใหม่'}),s=el('button',{textContent:u.on?'ระงับ':'เปิดใช้งาน'});a.onclick=()=>box.replaceChildren(el('h3',{textContent:'ตั้งรหัสผ่านใหม่ให้ '+u.u}),pass(u.u,false));s.onclick=async()=>{s.disabled=true;try{await sec('apiSetActive',u.u,!u.on);load()}catch(e){s.disabled=false;s.textContent='ลองอีกครั้ง'}};c.append(el('div',{className:'row'},a,s))}r.append(c);return r}))}catch(e){t.replaceChildren(el('caption',{textContent:'โหลดรายชื่อไม่ได้'}))}};d.addEventListener('toggle',()=>{if(d.open)load()})}
 /* เปิดหน้า: ใช้การเข้าสู่ระบบเดิมถ้ายังไม่หมดเวลา */
 if(tok){gate=new Promise(ok=>open_=ok);$('lform').style.visibility='hidden';call('apiMe',tok).then(u=>enter(JSON.parse(u)),e=>{lock(e.code=='expired'?'':'เชื่อมต่อไม่ได้ ลองเข้าสู่ระบบอีกครั้ง')}).then(()=>$('lform').style.visibility='')}else lock();
-const merge=(a,b)=>{for(const k in b)if(k=='d')Object.assign(a.d||(a.d={}),b.d);else a[k]=b[k]};
-const save=async(id,v,first)=>{const r=await sec('apiSave',id,JSON.stringify(v),first);if(first||String(+rev+1)!==r)rev='';else rev=r;st.reports[id]=st.reports[id]||{d:{}};if(!first){merge(st.reports[id],JSON.parse(JSON.stringify(v)));setTimeout(tell)}else pull().then(tell,()=>{})};
+/* ส่งเฉพาะช่องที่ต่างจากค่าล่าสุดบนเซิร์ฟเวอร์ */
+const cells=(id,d)=>{const c={},o=st.reports[id]&&st.reports[id].d||{};for(const k in d||{}){const b=o[k]||[];d[k].forEach((x,i)=>{if((x??null)!==(b[i]??null))(c[k]||(c[k]={}))[i]=x??null})}return c};
+const save=async(id,v,first)=>{v=JSON.parse(JSON.stringify(v));const p=first?v:{...v,c:cells(id,v.d)};let r;saving++;gen++;try{r=await sec('apiSave',id,JSON.stringify(p),first)}finally{saving--;gen++}
+ mine=Math.max(mine,+r);const alone=!first&&String(+rev+1)===r;st.reports[id]=first?v:st.reports[id]||{d:{}};if(!first){const o=st.reports[id];for(const k in v)if(k!='d')o[k]=v[k];for(const k in p.c){const a=(o.d[k]||[]).slice();for(const i in p.c[k]){while(a.length<=+i)a.push(null);a[i]=p.c[k][i]}o.d[k]=a}setTimeout(tell)}if(alone){rev=st.rev=r}else{rev='';setTimeout(poll,50)}};
 const toUrl=b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=no;f.readAsDataURL(b)});
 const doc=p=>{const[c,id]=p.split('/');return{
  get:async()=>{if(c=='reports'){await pull();return snap(id,st.reports[id])}if(p=='settings/logo'){await pull();if(!st.logo)return snap(id,null);return snap(id,{src:await sec('apiImage',st.logo)})}return snap(id,null)},
@@ -566,7 +574,7 @@ $('bgx').onchange=e=>{S.bgx=+e.target.value;remember();thumbs();paint()};$('bgy'
 let drag=0;const mv=e=>{const c=$('cv'),b=c.getBoundingClientRect();S.free[S.view=='tall'?'t':'w']=[(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height].map(x=>Math.max(.02,Math.min(.98,x)));paint()};
 $('cv').onpointerdown=e=>{if(!has('free'))return;drag=1;$('cv').setPointerCapture(e.pointerId);mv(e)};$('cv').onpointermove=e=>{if(drag)mv(e)};$('cv').onpointerup=$('cv').onpointercancel=()=>{if(drag){drag=0;remember();thumbs()}};
 document.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(d.k){mark(S.id,`d.${d.k}.${d.i??S.day-1}`,clean(t.value));sync()}});
-document.addEventListener('focusout',e=>{const d=e.target.dataset;if(d?.k)e.target.value=val(d.k,+(d.i??S.day-1))??''});
+document.addEventListener('focusout',e=>{const d=e.target.dataset;if(d?.k){e.target.value=val(d.k,+(d.i??S.day-1))??'';if(Object.keys(edits).length&&!busy){clearTimeout(timer);save()}}});
 document.addEventListener('change',e=>{const t=e.target,c=t.dataset.c;if(!c)return;let x=t.value.trim();if(c=='year'){x=clean(x);if(!(x>2400&&x<2700)){t.value=r_().year;return}}if(!x){t.value=r_()[c];return}mark(S.id,c,x);const o=t.id;build();$(o)?.focus()});
 document.addEventListener('paste',e=>{const t=e.target,d=t.dataset;if(d?.i==null)return;const s=e.clipboardData.getData('text').replace(/\r/g,'').replace(/\n$/,'');if(!/[\t\n]/.test(s))return;e.preventDefault();const ks=grp(d.k)[2],r0=ks.findIndex(a=>a[0]==d.k);s.split('\n').forEach((l,a)=>l.split('\t').forEach((c,b)=>{const k=ks[r0+a]?.[0],i=+d.i+b;if(k&&i<r_().n)mark(S.id,`d.${k}.${i}`,clean(c))}));t.blur();sync()});
 $('add').onclick=()=>{const n=$('n-name').value.trim(),s=iso(getD('ns')),c=7;if(!n||!s){note('ใส่ชื่อเทศกาลก่อน');return}const id='r'+Date.now();const y=date({start:s},c-1).getFullYear()+543;R[id]={...clone(base),name:n,start:s,n:c,year:y,theme:S.theme};S.id=id;S.day=1;$('n-name').value='';mark(id,'name',n);build();note('สร้างรายงานแล้ว')};
