@@ -84,7 +84,7 @@ table{border-collapse:collapse;width:100%}th{font-weight:500;font-size:14px;text
 <script>
 /* ต่อหน้าเว็บเข้ากับ Google Sheet ผ่าน Apps Script */
 (function(){
-const API='https://script.google.com/macros/s/AKfycbxVkVJU7_t_Mev07ePZCgKFyxKh8v4ZKSFnCOo5kkmk1fWpJBsx9a4cLo5Pcyx5NIxu_g/exec';
+const API='https://script.google.com/macros/s/AKfycbyN-sElOVR_ZXlrGwAQgLAB5F6HD60KcRHHXGQal1Jo87NiQv1X4ESAszE0CBd61pkstg/exec';
 const bad=m=>({code:/AUTH/.test(m)?'expired':(/BUSY|WRONG|SHORT|DENY|EXISTS|BADUSER/.exec(m)||['unavailable'])[0].toLowerCase(),message:m});
 const call=async(fn,...a)=>{let r;try{r=await(await fetch(API,{method:'POST',credentials:'omit',redirect:'follow',body:JSON.stringify({fn,args:a})})).json()}catch(e){throw bad('NET')}if(!r.ok)throw bad(r.e);return r.v};
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
